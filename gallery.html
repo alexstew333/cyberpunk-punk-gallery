@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gallery</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@300;400;600&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: #0a0a0a;
+    color: #ccc;
+    font-family: 'Rajdhani', sans-serif;
+    padding: 60px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 80px;
+    align-items: center;
+  }
+
+  /* ─── GALLERY WRAPPER ─── */
+  .gallery {
+    --accent: #00eaff;
+    width: 100%;
+    max-width: 960px;
+    padding: 0 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .gallery-label {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.25em;
+    color: var(--accent);
+    opacity: 0.6;
+    text-transform: uppercase;
+    padding-left: 2px;
+  }
+
+  /* ─── STAGE: arrows + viewer ─── */
+  .stage {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    position: relative;
+  }
+
+  /* ─── ARROWS ─── */
+  .arrow {
+    flex-shrink: 0;
+    width: 52px;
+    height: 52px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    background: none;
+    border: none;
+    outline: none;
+    position: relative;
+    z-index: 10;
+    transition: transform 0.2s ease;
+  }
+
+  .arrow svg {
+    width: 22px;
+    height: 22px;
+    stroke: #444;
+    fill: none;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transition: stroke 0.25s ease, transform 0.25s ease;
+  }
+
+  .arrow:hover svg {
+    stroke: var(--accent);
+    transform: scale(1.35);
+    filter: drop-shadow(0 0 6px var(--accent));
+  }
+
+  .arrow:disabled { opacity: 0.15; pointer-events: none; }
+
+  /* ─── VIEWER (16:9) ─── */
+  .viewer {
+    flex: 1;
+    position: relative;
+    aspect-ratio: 16 / 9;
+    background: #111;
+    overflow: hidden;
+    border: 1px solid #1e1e1e;
+  }
+
+  /* thin accent line at top */
+  .viewer::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 1px;
+    background: var(--accent);
+    opacity: 0.35;
+    z-index: 20;
+  }
+
+  /* ─── MEDIA LAYERS ─── */
+  .layer {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  .layer img,
+  .layer video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    pointer-events: none;
+  }
+
+  .layer-image { z-index: 1; }
+
+  .layer-video {
+    z-index: 2;
+    /* clip to left of slider */
+    clip-path: inset(0 50% 0 0);
+    transition: clip-path 0s; /* updated live via JS */
+  }
+
+  /* ─── DRAG HANDLE ─── */
+  .handle {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 2px;
+    height: 100%;
+    background: rgba(255,255,255,0.18);
+    z-index: 30;
+    cursor: ew-resize;
+    touch-action: none;
+  }
+
+  .handle::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: #0e0e0e;
+    border: 2px solid var(--accent);
+    box-shadow: 0 0 12px var(--accent), 0 0 24px rgba(0,0,0,0.6);
+    transition: box-shadow 0.2s ease, transform 0.2s ease;
+  }
+
+  .handle:hover::after,
+  .handle.dragging::after {
+    box-shadow: 0 0 18px var(--accent), 0 0 36px var(--accent);
+    transform: translate(-50%, -50%) scale(1.15);
+  }
+
+  /* handle arrows inside circle */
+  .handle::before {
+    content: '◂ ▸';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 9px;
+    color: var(--accent);
+    z-index: 31;
+    letter-spacing: 2px;
+    pointer-events: none;
+    opacity: 0.8;
+  }
+
+  /* ─── COUNTER ─── */
+  .counter {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.15em;
+    color: #333;
+    text-align: center;
+    transition: color 0.3s ease;
+  }
+
+  .counter span {
+    color: var(--accent);
+    opacity: 0.7;
+  }
+
+  /* ─── PLACEHOLDER (empty slot) ─── */
+  .placeholder {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: #2a2a2a;
+    letter-spacing: 0.2em;
+  }
+</style>
+</head>
+<body>
+
+<script>
+/* ═══════════════════════════════════════════════════════════════════
+   CONFIGURATION — edit only this section
+   
+   HOW TO GET A DIRECT GOOGLE DRIVE LINK:
+   1. Upload file to Google Drive
+   2. Right-click → Share → "Anyone with the link" → Copy link
+   3. Your link looks like: https://drive.google.com/file/d/FILE_ID/view?usp=sharing
+   4. Change it to:         https://drive.google.com/uc?export=download&id=FILE_ID
+   
+   Each gallery has a 'pairs' array. Each pair has:
+     image: "https://drive.google.com/uc?export=download&id=YOUR_FILE_ID"
+     video: "https://drive.google.com/uc?export=download&id=YOUR_FILE_ID"
+   
+   You can have 1–10 pairs per gallery. Leave unused galleries' pairs
+   arrays empty ([]) and they won't appear on the page.
+═══════════════════════════════════════════════════════════════════ */
+
+const GALLERIES = [
+  {
+    label: "01_ROOFTOP",
+    accent: "#00eaff",
+    pairs: [
+      { image: "https://drive.google.com/uc?export=download&id=1SWKtBIrcC0epGqlOhikq0cv4RKCrSohv", video: "https://drive.google.com/uc?export=download&id=1d7bPN6a-rjwsHMMC_nboO6-N1CIUN4Ic" },
+      { image: "https://drive.google.com/uc?export=download&id=1CBl76lkE1IcMp9Fv_pHEDDqTJAgjAbsl", video: "https://drive.google.com/uc?export=download&id=1C1iRM0IrOCMaR72DwBTdUVjdPJXnJTnf" },
+    ]
+  },
+  {
+    label: "Gallery 02",
+    accent: "#ff2daa",
+    pairs: [
+      { image: "", video: "" },
+    ]
+  },
+  {
+    label: "Gallery 03",
+    accent: "#38ff6e",
+    pairs: [
+      { image: "", video: "" },
+    ]
+  },
+  {
+    label: "Gallery 04",
+    accent: "#faca16",
+    pairs: [
+      { image: "", video: "" },
+    ]
+  },
+  {
+    label: "Gallery 05",
+    accent: "#ff5800",
+    pairs: [
+      { image: "", video: "" },
+    ]
+  },
+  {
+    label: "Gallery 06",
+    accent: "#db1d00",
+    pairs: [
+      { image: "", video: "" },
+    ]
+  },
+  {
+    label: "Gallery 07",
+    accent: "#7a00ff",
+    pairs: [
+      { image: "", video: "" },
+    ]
+  },
+  {
+    label: "Gallery 08",
+    accent: "#00ffcc",
+    pairs: [
+      { image: "", video: "" },
+    ]
+  },
+  {
+    label: "Gallery 09",
+    accent: "#a0ff0b",
+    pairs: [
+      { image: "", video: "" },
+    ]
+  },
+  {
+    label: "Gallery 10",
+    accent: "#1e2ede",
+    pairs: [
+      { image: "", video: "" },
+    ]
+  },
+];
+
+/* ═══════════════════════════════════════════════════════════════════
+   END OF CONFIGURATION — do not edit below this line
+═══════════════════════════════════════════════════════════════════ */
+
+function buildGallery(config) {
+  const { label, accent, pairs } = config;
+  if (!pairs || pairs.length === 0) return null;
+
+  const gallery = document.createElement('div');
+  gallery.className = 'gallery';
+  gallery.style.setProperty('--accent', accent);
+
+  // label
+  const lbl = document.createElement('div');
+  lbl.className = 'gallery-label';
+  lbl.textContent = label;
+  gallery.appendChild(lbl);
+
+  // stage
+  const stage = document.createElement('div');
+  stage.className = 'stage';
+
+  // arrows
+  const arrowLeft = document.createElement('button');
+  arrowLeft.className = 'arrow arrow-left';
+  arrowLeft.innerHTML = `<svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>`;
+
+  const arrowRight = document.createElement('button');
+  arrowRight.className = 'arrow arrow-right';
+  arrowRight.innerHTML = `<svg viewBox="0 0 24 24"><polyline points="9 6 15 12 9 18"/></svg>`;
+
+  // viewer
+  const viewer = document.createElement('div');
+  viewer.className = 'viewer';
+
+  const layerImage = document.createElement('div');
+  layerImage.className = 'layer layer-image';
+
+  const layerVideo = document.createElement('div');
+  layerVideo.className = 'layer layer-video';
+
+  const handle = document.createElement('div');
+  handle.className = 'handle';
+
+  viewer.appendChild(layerImage);
+  viewer.appendChild(layerVideo);
+  viewer.appendChild(handle);
+
+  stage.appendChild(arrowLeft);
+  stage.appendChild(viewer);
+  stage.appendChild(arrowRight);
+  gallery.appendChild(stage);
+
+  // counter
+  const counter = document.createElement('div');
+  counter.className = 'counter';
+  gallery.appendChild(counter);
+
+  // state
+  let currentIndex = 0;
+  let sliderPct = 50;
+
+  function loadPair(index) {
+    const pair = pairs[index];
+    layerImage.innerHTML = '';
+    layerVideo.innerHTML = '';
+
+    if (pair.image) {
+      const img = document.createElement('img');
+      img.src = pair.image;
+      img.alt = '';
+      layerImage.appendChild(img);
+    } else {
+      layerImage.innerHTML = `<div class="placeholder">NO IMAGE</div>`;
+    }
+
+    if (pair.video) {
+      const vid = document.createElement('video');
+      vid.src = pair.video;
+      vid.autoplay = true;
+      vid.loop = true;
+      vid.muted = true;
+      vid.playsInline = true;
+      layerVideo.appendChild(vid);
+    } else {
+      layerVideo.innerHTML = `<div class="placeholder">NO VIDEO</div>`;
+    }
+
+    setSlider(50);
+    updateCounter();
+    updateArrows();
+  }
+
+  function setSlider(pct) {
+    sliderPct = Math.max(0, Math.min(100, pct));
+    handle.style.left = sliderPct + '%';
+    layerVideo.style.clipPath = `inset(0 ${100 - sliderPct}% 0 0)`;
+  }
+
+  function updateCounter() {
+    counter.innerHTML = `<span>${currentIndex + 1}</span> / ${pairs.length}`;
+  }
+
+  function updateArrows() {
+    arrowLeft.disabled = currentIndex === 0;
+    arrowRight.disabled = currentIndex === pairs.length - 1;
+  }
+
+  // arrow clicks
+  arrowLeft.addEventListener('click', () => {
+    if (currentIndex > 0) { currentIndex--; loadPair(currentIndex); }
+  });
+  arrowRight.addEventListener('click', () => {
+    if (currentIndex < pairs.length - 1) { currentIndex++; loadPair(currentIndex); }
+  });
+
+  // drag
+  let dragging = false;
+
+  function getSliderPctFromEvent(e) {
+    const rect = viewer.getBoundingClientRect();
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    return ((clientX - rect.left) / rect.width) * 100;
+  }
+
+  handle.addEventListener('mousedown', (e) => {
+    dragging = true;
+    handle.classList.add('dragging');
+    e.preventDefault();
+  });
+  handle.addEventListener('touchstart', (e) => {
+    dragging = true;
+    handle.classList.add('dragging');
+  }, { passive: true });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    setSlider(getSliderPctFromEvent(e));
+  });
+  window.addEventListener('touchmove', (e) => {
+    if (!dragging) return;
+    setSlider(getSliderPctFromEvent(e));
+  }, { passive: true });
+
+  window.addEventListener('mouseup', () => {
+    dragging = false;
+    handle.classList.remove('dragging');
+  });
+  window.addEventListener('touchend', () => {
+    dragging = false;
+    handle.classList.remove('dragging');
+  });
+
+  loadPair(0);
+  return gallery;
+}
+
+// render all galleries
+GALLERIES.forEach(config => {
+  const el = buildGallery(config);
+  if (el) document.body.appendChild(el);
+});
+</script>
+</body>
+</html>
